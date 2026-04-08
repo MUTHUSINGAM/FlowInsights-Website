@@ -5,28 +5,16 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootEnv = path.join(__dirname, "..", ".env");
 const backendEnv = path.join(__dirname, "..", "backend", ".env");
-
-if (!fs.existsSync(rootEnv)) {
-  console.warn("[setup] No project root .env — add DATABASE_URL + DIRECT_URL.");
-  process.exit(0);
-}
-
-const rootText = fs.readFileSync(rootEnv, "utf8");
+const backendExample = path.join(__dirname, "..", "backend", ".env.example");
 
 if (!fs.existsSync(backendEnv)) {
-  fs.copyFileSync(rootEnv, backendEnv);
-  console.log("[setup] Created backend/.env from project root .env.");
-  process.exit(0);
-}
-
-const backText = fs.readFileSync(backendEnv, "utf8");
-
-/** Template backend/.env still has placeholder project ref. */
-const backendIsTemplate = /YOUR_REF|YOUR_REGION/i.test(backText);
-/** Root has a real Supabase project ref (not that template). */
-const rootLooksReal = !/YOUR_REF/i.test(rootText) && /pooler\.supabase\.com|supabase\.co/i.test(rootText);
-
-if (backendIsTemplate && rootLooksReal) {
-  fs.copyFileSync(rootEnv, backendEnv);
-  console.log("[setup] Replaced backend/.env with project root .env (backend had template YOUR_REF).");
+  if (fs.existsSync(rootEnv)) {
+    fs.copyFileSync(rootEnv, backendEnv);
+    console.log("[setup] Created backend/.env from project root .env.");
+  } else if (fs.existsSync(backendExample)) {
+    fs.copyFileSync(backendExample, backendEnv);
+    console.log("[setup] Created backend/.env from backend/.env.example — fill Firebase + secrets.");
+  } else {
+    console.warn("[setup] No backend/.env — copy backend/.env.example manually.");
+  }
 }

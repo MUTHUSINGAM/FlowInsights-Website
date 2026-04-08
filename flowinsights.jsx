@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8080/api";
+/** Same-origin `/api` on Vercel; dev uses Vite proxy → backend :8080 */
+const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
 const CHAT_SUGGESTIONS = [
   "What should I focus on today?",
@@ -23,8 +24,8 @@ const priorityColor = (p) => {
 
 const canManageGoals = (role) => ["OWNER", "ADMIN"].includes(role);
 const STORAGE_PLATFORM = {
-  vectorStore: "LanceDB table: knowledge_vectors",
-  backendStore: "PostgreSQL via Prisma API",
+  vectorStore: "Firestore: contextChunks (keyword retrieval for chat)",
+  backendStore: "Firebase Cloud Firestore (org-scoped collections)",
 };
 
 const priorityRank = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
@@ -159,7 +160,7 @@ function AuthScreen({ onAuth }) {
       <div style={{ flex: 1, background: "linear-gradient(135deg, #fff7ed 0%, #ffedd5 50%, #fff7ed 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: "3rem", position: "relative", overflow: "hidden" }}>
         <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(circle at 30% 40%, rgba(249,115,22,0.15) 0%, transparent 50%), radial-gradient(circle at 70% 70%, rgba(251,146,60,0.1) 0%, transparent 50%)" }} />
         <div style={{ position: "relative", textAlign: "center", color: "#7c2d12" }}>
-          <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 32, fontWeight: 700, lineHeight: 1.2, marginBottom: "1rem", letterSpacing: "-0.5px" }}>Your organization's<br /><span style={{ background: "linear-gradient(90deg, #a5b4fc, #c084fc)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>intelligence layer</span></h2>
+          <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 32, fontWeight: 700, lineHeight: 1.2, marginBottom: "1rem", letterSpacing: "-0.5px" }}>Your organization's<br /><span style={{ background: "linear-gradient(90deg, #ea580c, #fb923c)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>intelligence layer</span></h2>
           <p style={{ color: "#9a3412", fontSize: 16, lineHeight: 1.7, maxWidth: 360 }}>Goal-aware priorities across your team tools, with private-by-default context for every role.</p>
           <div style={{ marginTop: "2rem", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             {["Goal-aware priorities", "Role-based views", "Top tasks with reasons", "Private-by-default context"].map(f => (
@@ -247,7 +248,7 @@ function ActiveUsers({ token }) {
 }
 
 function Sidebar({ active, setActive, user, onLogout }) {
-  const roleColors = { CEO: "#6366f1", Manager: "#10b981", Lead: "#f59e0b", Employee: "#64748b" };
+  const roleColors = { CEO: "#f97316", Manager: "#10b981", Lead: "#f59e0b", Employee: "#64748b" };
   return (
     <div style={{ width: 240, background: "#fffaf5", borderRight: "1px solid #fed7aa", display: "flex", flexDirection: "column", flexShrink: 0 }}>
       <div style={{ padding: "20px 16px", borderBottom: "1px solid #1e293b" }}>
@@ -257,9 +258,9 @@ function Sidebar({ active, setActive, user, onLogout }) {
           </div>
           <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 16, color: "#7c2d12", letterSpacing: "-0.3px" }}>FlowInsight</span>
         </div>
-        <div style={{ marginTop: 12, padding: "8px 10px", background: "#111827", borderRadius: 10, border: "1px solid #1e293b" }}>
+        <div style={{ marginTop: 12, padding: "8px 10px", background: "linear-gradient(145deg, #1c1917, #292524)", borderRadius: 10, border: "1px solid #fed7aa" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div style={{ width: 30, height: 30, borderRadius: 8, background: "linear-gradient(135deg, #6366f1, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>{user.avatar}</div>
+            <div style={{ width: 30, height: 30, borderRadius: 8, background: "linear-gradient(135deg, #f97316, #ea580c)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>{user.avatar}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user.name}</div>
               <div style={{ fontSize: 11, color: roleColors[user.role] || "#64748b", fontWeight: 500 }}>{user.role} · {user.org}</div>
@@ -324,7 +325,7 @@ function Dashboard({ user, setActive, tasks = [], goals = [], files = [], usersC
         <div style={{ background: "#111827", borderRadius: 14, border: "1px solid #1e293b", padding: "1.5rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
             <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, color: "#e2e8f0", fontSize: 16, margin: 0 }}>Priority Tasks</h3>
-            <button onClick={() => setActive("tasks")} style={{ fontSize: 12, color: "#6366f1", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>View all →</button>
+            <button onClick={() => setActive("tasks")} style={{ fontSize: 12, color: "#f97316", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>View all →</button>
           </div>
           {rankTasks(tasks, goals).slice(0, 3).map(t => {
             const pc = priorityColor(t.priority);
@@ -344,7 +345,7 @@ function Dashboard({ user, setActive, tasks = [], goals = [], files = [], usersC
         <div style={{ background: "#111827", borderRadius: 14, border: "1px solid #1e293b", padding: "1.5rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
             <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, color: "#e2e8f0", fontSize: 16, margin: 0 }}>Active Goals</h3>
-            <button onClick={() => setActive("goals")} style={{ fontSize: 12, color: "#6366f1", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>View all →</button>
+            <button onClick={() => setActive("goals")} style={{ fontSize: 12, color: "#f97316", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit" }}>View all →</button>
           </div>
           {goals.map(g => (
             <div key={g.id} style={{ marginBottom: 14 }}>
@@ -395,7 +396,7 @@ function Chat({ user, onStoreChat }) {
   const renderContent = (text) => {
     return text.split('\n').map((line, i) => {
       if (line.startsWith('**') && line.endsWith('**')) return <strong key={i} style={{ display: "block", color: "#e2e8f0", marginBottom: 4 }}>{line.slice(2, -2)}</strong>;
-      if (line.startsWith('- ')) return <div key={i} style={{ display: "flex", gap: 8, marginBottom: 4 }}><span style={{ color: "#6366f1" }}>•</span><span>{line.slice(2)}</span></div>;
+      if (line.startsWith('- ')) return <div key={i} style={{ display: "flex", gap: 8, marginBottom: 4 }}><span style={{ color: "#f97316" }}>•</span><span>{line.slice(2)}</span></div>;
       if (line.startsWith('# ')) return <strong key={i} style={{ display: "block", fontSize: 15, color: "#f1f5f9", marginBottom: 6 }}>{line.slice(2)}</strong>;
       return <span key={i}>{line}{'\n'}</span>;
     });
@@ -415,22 +416,22 @@ function Chat({ user, onStoreChat }) {
         {messages.map((m, i) => (
           <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", marginBottom: 16 }}>
             {m.role === "assistant" && (
-              <div style={{ width: 32, height: 32, borderRadius: 10, background: "linear-gradient(135deg, #6366f1, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", marginRight: 10, flexShrink: 0, marginTop: 2 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 10, background: "linear-gradient(135deg, #f97316, #fb923c)", display: "flex", alignItems: "center", justifyContent: "center", marginRight: 10, flexShrink: 0, marginTop: 2 }}>
                 <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M10 2L12.5 7.5L18 8.5L14 12.5L15 18L10 15.5L5 18L6 12.5L2 8.5L7.5 7.5L10 2Z" stroke="white" strokeWidth="1.5"/></svg>
               </div>
             )}
-            <div style={{ maxWidth: "72%", padding: "12px 16px", borderRadius: m.role === "user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px", background: m.role === "user" ? "linear-gradient(135deg, #6366f1, #8b5cf6)" : "#111827", border: m.role === "assistant" ? "1px solid #1e293b" : "none", color: "#e2e8f0", fontSize: 14, lineHeight: 1.7 }}>
+            <div style={{ maxWidth: "72%", padding: "12px 16px", borderRadius: m.role === "user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px", background: m.role === "user" ? "linear-gradient(135deg, #f97316, #fb923c)" : "#111827", border: m.role === "assistant" ? "1px solid #1e293b" : "none", color: "#e2e8f0", fontSize: 14, lineHeight: 1.7 }}>
               {renderContent(m.content)}
             </div>
           </div>
         ))}
         {loading && (
           <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 10, background: "linear-gradient(135deg, #6366f1, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ width: 32, height: 32, borderRadius: 10, background: "linear-gradient(135deg, #f97316, #fb923c)", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M10 2L12.5 7.5L18 8.5L14 12.5L15 18L10 15.5L5 18L6 12.5L2 8.5L7.5 7.5L10 2Z" stroke="white" strokeWidth="1.5"/></svg>
             </div>
             <div style={{ padding: "12px 16px", background: "#111827", border: "1px solid #1e293b", borderRadius: "16px 16px 16px 4px", display: "flex", gap: 6, alignItems: "center" }}>
-              {[0, 1, 2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: "#6366f1", animation: `pulse 1.2s ease-in-out ${i * 0.2}s infinite` }} />)}
+              {[0, 1, 2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: "#f97316", animation: `pulse 1.2s ease-in-out ${i * 0.2}s infinite` }} />)}
             </div>
           </div>
         )}
@@ -445,7 +446,7 @@ function Chat({ user, onStoreChat }) {
         </div>
         <div style={{ display: "flex", gap: 10, background: "#111827", border: "1px solid #1e293b", borderRadius: 14, padding: "8px 8px 8px 16px" }}>
           <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && !e.shiftKey && sendMessage()} placeholder="Ask about your tasks, goals, or team…" style={{ flex: 1, background: "none", border: "none", color: "#e2e8f0", fontSize: 14, outline: "none", fontFamily: "inherit" }} />
-          <button onClick={() => sendMessage()} disabled={!input.trim() || loading} style={{ padding: "8px 16px", borderRadius: 10, border: "none", background: input.trim() && !loading ? "linear-gradient(135deg, #6366f1, #8b5cf6)" : "#1e293b", color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Send</button>
+          <button onClick={() => sendMessage()} disabled={!input.trim() || loading} style={{ padding: "8px 16px", borderRadius: 10, border: "none", background: input.trim() && !loading ? "linear-gradient(135deg, #f97316, #fb923c)" : "#1e293b", color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>Send</button>
         </div>
       </div>
       <style>{`@keyframes pulse { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }`}</style>
@@ -467,7 +468,7 @@ function TopTasks({ user, tasksSource }) {
         const pc = priorityColor(t.priority);
         return (
           <div key={t.id} style={{ background: "#111827", borderRadius: 14, border: "1px solid #1e293b", padding: "1.25rem 1.5rem", marginBottom: 12, display: "flex", gap: 16, alignItems: "flex-start" }}>
-            <div style={{ width: 36, height: 36, borderRadius: 10, background: i === 0 ? "linear-gradient(135deg, #6366f1, #8b5cf6)" : "#1e293b", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, color: i === 0 ? "#fff" : "#64748b", fontSize: 16, flexShrink: 0 }}>#{i + 1}</div>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: i === 0 ? "linear-gradient(135deg, #f97316, #fb923c)" : "#1e293b", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, color: i === 0 ? "#fff" : "#64748b", fontSize: 16, flexShrink: 0 }}>#{i + 1}</div>
             <div style={{ flex: 1 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
                 <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, color: "#e2e8f0", fontSize: 15, margin: 0 }}>{t.title}</h3>
@@ -510,19 +511,19 @@ function Goals({ user, goalsSource, onCreateGoal }) {
           <p style={{ color: "#64748b", fontSize: 14, margin: 0 }}>Track quarterly and half-yearly objectives.</p>
         </div>
         {canManageGoals(user.role) && (
-          <button onClick={() => setShowNew(!showNew)} style={{ padding: "9px 18px", background: "linear-gradient(135deg, #6366f1, #8b5cf6)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>+ New Goal</button>
+          <button onClick={() => setShowNew(!showNew)} style={{ padding: "9px 18px", background: "linear-gradient(135deg, #f97316, #fb923c)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>+ New Goal</button>
         )}
       </div>
 
       {showNew && (
-        <div style={{ background: "#111827", border: "1px solid #6366f1", borderRadius: 14, padding: "1.5rem", marginBottom: 20 }}>
+        <div style={{ background: "#111827", border: "1px solid #f97316", borderRadius: 14, padding: "1.5rem", marginBottom: 20 }}>
           <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", color: "#e2e8f0", fontSize: 16, margin: "0 0 1rem" }}>Create Goal</h3>
           <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Goal title" style={{ ...inputStyle, background: "#0d1117", marginBottom: 10 }} />
           <select value={form.period} onChange={e => setForm({ ...form, period: e.target.value })} style={{ ...inputStyle, background: "#0d1117", marginBottom: 10 }}>
             {["Q1 2026", "Q2 2026", "H1 2026", "H2 2026", "Annual 2026"].map(p => <option key={p}>{p}</option>)}
           </select>
           <div style={{ display: "flex", gap: 10 }}>
-            <button onClick={addGoal} style={{ padding: "9px 18px", background: "#6366f1", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Create</button>
+            <button onClick={addGoal} style={{ padding: "9px 18px", background: "#f97316", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Create</button>
             <button onClick={() => setShowNew(false)} style={{ padding: "9px 18px", background: "#1e293b", border: "none", borderRadius: 10, color: "#94a3b8", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
           </div>
         </div>
@@ -606,7 +607,7 @@ function Files({ filesSource = [], token = "", onUploaded }) {
         <p style={{ color: "#64748b", fontSize: 14, margin: 0 }}>Upload PDFs, DOCX, images, videos, and markdown for AI context.</p>
       </div>
 
-      <div onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onClick={() => inputRef.current?.click()} style={{ border: `2px dashed ${dragging ? "#6366f1" : "#1e293b"}`, borderRadius: 16, padding: "2.5rem", textAlign: "center", cursor: uploading ? "progress" : "pointer", marginBottom: "1.5rem", background: dragging ? "rgba(99,102,241,0.05)" : "transparent", transition: "all 0.2s", opacity: uploading ? 0.7 : 1 }}>
+      <div onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onClick={() => inputRef.current?.click()} style={{ border: `2px dashed ${dragging ? "#f97316" : "#1e293b"}`, borderRadius: 16, padding: "2.5rem", textAlign: "center", cursor: uploading ? "progress" : "pointer", marginBottom: "1.5rem", background: dragging ? "rgba(249,115,22,0.08)" : "transparent", transition: "all 0.2s", opacity: uploading ? 0.7 : 1 }}>
         <input ref={inputRef} type="file" multiple accept=".pdf,.docx,.md,.jpg,.png,.mp4" onChange={handleSelect} style={{ display: "none" }} />
         <div style={{ fontSize: 36, marginBottom: 12 }}>📁</div>
         <div style={{ color: "#e2e8f0", fontWeight: 600, marginBottom: 4 }}>{uploading ? "Saving files..." : "Drop files here or click to upload"}</div>
@@ -762,7 +763,7 @@ function Settings({ user }) {
           </div>
           <div style={{ padding: "12px 16px", background: "#0d1117", borderRadius: 10, border: "1px solid #1e293b" }}>
             <div style={{ fontSize: 11, color: "#475569", marginBottom: 4 }}>YOUR ROLE</div>
-            <div style={{ fontSize: 14, fontWeight: 600, color: "#6366f1" }}>{user.role}</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "#f97316" }}>{user.role}</div>
           </div>
         </div>
       </div>
@@ -776,7 +777,7 @@ function Settings({ user }) {
           const roleColors = { OWNER: "#ea580c", ADMIN: "#f59e0b", MEMBER: "#9a3412", CEO: "#ea580c", Manager: "#f59e0b", Lead: "#fb923c", Employee: "#9a3412" };
           return (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: i < members.length - 1 ? "1px solid #1e293b" : "none" }}>
-              <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg, #6366f1, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "#fff" }}>{m.avatar}</div>
+              <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg, #f97316, #fb923c)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "#fff" }}>{m.avatar}</div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 14, fontWeight: 500, color: "#e2e8f0" }}>{m.name}</div>
                 <div style={{ fontSize: 12, color: "#64748b" }}>{m.email}</div>

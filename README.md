@@ -1,114 +1,80 @@
 # FlowInsight
 
-FlowInsight is a multi-tenant productivity app with:
-- React + Vite frontend (`flowinsights.jsx`)
-- Express + Prisma backend (`backend/`)
-- Supabase PostgreSQL for relational data
-- LanceDB for vectorized context retrieval
-- OpenAI-powered chat summarization/action suggestions
+Multi-tenant productivity app: **React (Vite) + Express on Vercel serverless (Option B) + Firebase Firestore + OpenAI**.
 
-## Core features
+## Architecture
 
-- Organization-scoped auth (signup/login with JWT)
-- Dashboard with goal-aware top priorities
-- AI chat grounded by local + external context
-- Goals, tasks, files, and chat history persistence
-- ClickUp integration (sync tasks into your org workspace)
-- Active user presence tab (last-seen heartbeat)
+| Layer | Role |
+|--------|------|
+| **Vercel** | Hosts static frontend (`dist/`) and the **single** serverless function `api/index.js` that runs Express. |
+| **Firestore** | Source of truth: orgs, users, tasks, goals, files, chat messages, integrations, and **context chunks** for chat retrieval. |
+| **OpenAI** | Chat replies grounded on Firestore data + retrieved context chunks. |
 
-## How data is stored (Supabase + LanceDB)
+Data path: **Browser → `https://<vercel>/api/*` → Express → Firestore Admin SDK → Firestore.**
 
-### Supabase (PostgreSQL)
-Supabase stores all transactional app data through Prisma:
-- `Organization`
-- `User` (includes `lastSeenAt` for active presence)
-- `Task` (including ClickUp-synced tasks via `clickupTaskId`)
-- `Goal`
-- `FileRecord`
-- `ChatMessage`
-- `Integration` (encrypted provider tokens, e.g. ClickUp)
+## Features
 
-Pipeline: Frontend action -> API route -> Prisma write/read -> Supabase table.
+- Org signup / login (JWT, bcrypt passwords in Firestore)
+- Dashboard, goals, tasks, files, AI chat, ClickUp connect + sync
+- Active users (last-seen heartbeat → `User.lastSeenAt` in Firestore)
+- Context chunks stored under `organizations/{orgId}/contextChunks` for chat grounding (keyword scoring; no local LanceDB on Vercel)
 
-### LanceDB (vector context)
-LanceDB stores org-scoped contextual chunks in `knowledge_vectors`:
-- `org_id`, `entity_type`, `entity_id`, `chunk_text`, `embedding`, timestamps
+## Firestore layout
 
-Pipeline: API event (`task/goal/file/chat` create/sync) -> `indexEntity()` -> LanceDB row -> retrieval during chat (`searchVectorsByOrg`).
+- `orgSlugs/{slug}` → `{ orgId }`
+- `organizations/{orgId}` → `{ name, slug, createdAt, updatedAt }`
+- `organizations/{orgId}/users/{userId}`
+- `organizations/{orgId}/tasks/{taskId}`
+- `organizations/{orgId}/goals/{goalId}`
+- `organizations/{orgId}/files/{fileId}`
+- `organizations/{orgId}/messages/{messageId}` (chat)
+- `organizations/{orgId}/integrations/{provider}` (e.g. `CLICKUP`)
+- `organizations/{orgId}/contextChunks/{chunkId}` (retrieval text for chat)
 
-## Run the project
+## Local development
 
-## 1) First-time setup
+1. **Firebase**: create a project, enable **Firestore**, create a **service account**, download JSON or copy `project_id`, `client_email`, `private_key`.
 
-1. Create env:
-   - Copy `backend/.env.example` to `backend/.env`
-   - Set `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `OPENAI_API_KEY`
-2. Install + generate Prisma client:
+2. **Env**: copy `backend/.env.example` → `backend/.env` and fill `FIREBASE_*`, `JWT_SECRET`, `OPENAI_API_KEY`.
+
+3. **Install & run** (frontend proxies `/api` → `http://localhost:8080`):
+
 ```bash
 npm run setup
-```
-3. Push schema to Supabase:
-```bash
-cd backend
-npm run db:push
-```
-
-## 2) Run both backend + frontend (recommended)
-
-From project root:
-```bash
 npm run dev:all
 ```
 
-- Frontend: `http://localhost:3000`
-- Backend API: `http://localhost:8080`
+- App: `http://localhost:3000`
+- API (direct): `http://localhost:8080`
 
-## 3) Run separately (optional)
+## Deploy on Vercel (Option B)
 
-Frontend:
-```bash
-npm run dev
-```
+1. Push the repo to GitHub and import the project in [Vercel](https://vercel.com).
+2. **Environment variables** (Production + Preview): same as `backend/.env.example` — `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (paste key with `\n` for newlines), `JWT_SECRET`, `OPENAI_API_KEY`, `FRONTEND_ORIGIN` (your Vercel URL).
+3. Build uses `vercel.json`: `npm run build` → `dist/`, API via `api/index.js`.
+4. After deploy, open your site; the UI uses **`/api`** by default (same origin). Optional: set `VITE_API_URL` only if the API is on another domain.
 
-Backend:
-```bash
-cd backend
-npm run dev
-```
+## Tab overview (pipelines)
 
-## Tab-by-tab (with pipeline)
+- **Dashboard** — `GET /api/dashboard`, `GET /api/metrics` → Firestore reads → KPIs + ranked tasks.
+- **AI Chat** — `POST /api/chat` → loads tasks/goals/files + searches **contextChunks** → OpenAI → writes messages + new chunks.
+- **Top Tasks** — dashboard tasks; client ranks by goal link, priority, deadline.
+- **Goals** — `POST /api/goals` → Firestore `goals` + context chunk.
+- **Files** — `POST /api/files` (metadata) → Firestore `files` + context chunk.
+- **Integrations** — ClickUp token in Firestore `integrations`; sync upserts `tasks` + chunks.
+- **Active Users** — `POST /api/presence/ping` → `lastSeenAt`; `GET /api/users/active`.
+- **Settings** — session + org info from auth and loaded data.
 
-- **Dashboard**: Shows high-level KPI cards and ranked priority tasks.
-  Pipeline: `GET /api/dashboard` + `GET /api/metrics` -> Supabase reads -> frontend cards + top list.
+## API (all under `/api`)
 
-- **AI Chat**: Accepts user query and returns summary + next actions using grounded context.
-  Pipeline: `POST /api/chat` -> fetch Supabase tasks/goals/files + retrieve LanceDB context (+ ClickUp-synced tasks already in `Task`) -> OpenAI -> save chat + index to LanceDB.
+`GET /api/health`, `GET /api/health/db`, auth, dashboard, tasks, goals, files, chat, metrics, integrations, presence, `GET /api/lancedb` (returns **Firestore context chunks** for debugging; name kept for compatibility).
 
-- **Top Tasks**: Displays prioritized tasks with goal linkage and urgency.
-  Pipeline: `GET /api/dashboard` tasks -> client ranking (goal-linked first, then priority, then deadline).
+## Security notes
 
-- **Goals**: Create and track goal progress.
-  Pipeline: `POST /api/goals` / `GET /api/dashboard` -> Supabase `Goal` table -> goal indexed into LanceDB.
+- Never commit service account JSON or `OPENAI_API_KEY`.
+- Prefer **Firestore security rules** that deny client direct access if you only use the **Admin SDK** on the server.
+- Rotate any key that was ever pushed to GitHub.
 
-- **Files**: Add file metadata and view org file list.
-  Pipeline: `POST /api/files` / `GET /api/dashboard` -> Supabase `FileRecord` -> file metadata indexed into LanceDB.
+## Legacy
 
-- **Integrations**: Connect ClickUp and sync tasks.
-  Pipeline: `POST /api/integrations/clickup` (token validate + encrypted save) -> `POST /api/integrations/clickup/sync` -> upsert into Supabase `Task` + index to LanceDB.
-
-- **Active Users**: Shows users active in a selected recent time window.
-  Pipeline: frontend heartbeat `POST /api/presence/ping` every 30s -> updates `User.lastSeenAt` -> `GET /api/users/active?minutes=...`.
-
-- **Settings**: Displays user/org profile and team summary.
-  Pipeline: uses authenticated session + loaded org user snapshot from dashboard context.
-
-## API overview
-
-- Auth: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/me`
-- Core: `GET /api/dashboard`, `GET /api/metrics`, `GET /api/lancedb`
-- Tasks/Goals/Files: `GET/POST /api/tasks`, `GET/POST /api/goals`, `GET/POST /api/files`
-- Chat: `POST /api/chat`, `GET /api/chat/history`
-- Integrations: `GET/POST/DELETE /api/integrations/clickup`, `POST /api/integrations/clickup/sync`
-- Presence: `POST /api/presence/ping`, `GET /api/users/active`
-
-All protected routes use JWT auth + org scoping (`org_id`), so each organization only accesses its own data.
+The `backend/prisma/` folder is **not used** by the running API (Firestore replaced PostgreSQL). You can delete it once you no longer need it for reference.

@@ -1,0 +1,133 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum TaskPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users     User[]
+  tasks     Task[]
+  goals     Goal[]
+  files     FileRecord[]
+  chats     ChatMessage[]
+  integrations Integration[]
+}
+
+model Integration {
+  id                 String   @id @default(uuid())
+  orgId              String
+  organization       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  provider           String
+  apiTokenEncrypted  String   @db.Text
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([orgId, provider])
+  @@index([orgId])
+}
+
+model User {
+  id           String   @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  email        String
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  lastSeenAt   DateTime?
+  tasks        Task[]   @relation("TaskCreator")
+  chats        ChatMessage[]
+
+  @@unique([orgId, email])
+  @@index([orgId, createdAt])
+  @@index([orgId, lastSeenAt])
+}
+
+model Goal {
+  id           String   @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  title        String
+  period       String
+  progress     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([orgId, createdAt])
+}
+
+model Task {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  title        String
+  priority     TaskPriority
+  deadline     DateTime
+  goal         String?
+  status       TaskStatus   @default(TODO)
+  reasoning    String?
+  clickupTaskId String?     @map("clickup_task_id")
+  createdById  String?
+  createdBy    User?        @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([orgId, clickupTaskId])
+  @@index([orgId, priority, deadline])
+}
+
+model FileRecord {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  type         String
+  sizeBytes    Int
+  storageKey   String?
+  createdAt    DateTime @default(now())
+
+  @@index([orgId, createdAt])
+}
+
+model ChatMessage {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         String
+  content      String
+  createdAt    DateTime @default(now())
+
+  @@index([orgId, createdAt])
+}

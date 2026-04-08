@@ -1,0 +1,26 @@
+{
+  "name": "flowinsights",
+  "version": "1.0.0",
+  "description": "Flowinsights - AI-powered task prioritization dashboard",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "backend:dev": "npm run dev --prefix backend",
+    "backend:install": "npm install --prefix backend",
+    "dev:all": "concurrently -n api,web -c magenta,cyan \"npm run dev --prefix backend\" \"npm run dev\"",
+    "setup": "npm install && npm install --prefix backend && node scripts/ensure-backend-env.mjs && npm run prisma:generate --prefix backend",
+    "db:push": "npm run db:push --prefix backend"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.1",
+    "concurrently": "^9.1.2",
+    "vite": "^5.0.8"
+  }
+}

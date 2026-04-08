@@ -1,0 +1,6 @@
+﻿.env
+backend/.env
+backend/lancedb-data/
+node_modules/
+backend/node_modules/
+dist/

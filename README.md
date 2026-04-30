@@ -14,16 +14,18 @@ Data path: **Browser → `https://<vercel>/api/*` → Express → Firestore Admi
 
 ## Features
 
-- Org signup / login (JWT, bcrypt passwords in Firestore)
-- Dashboard, goals, tasks, files, AI chat, ClickUp connect + sync
+- **Email-based authentication** (JWT, bcrypt passwords in Firestore)
+- Dashboard, goals, tasks, files, AI chat
+- **Multi-app integrations**: ClickUp, Notion, Slack, Jira, GitHub, Asana, Trello, Linear
 - Active users (last-seen heartbeat → `User.lastSeenAt` in Firestore)
 - Context chunks stored under `organizations/{orgId}/contextChunks` for chat grounding (keyword scoring; no local LanceDB on Vercel)
 
 ## Firestore layout
 
-- `orgSlugs/{slug}` → `{ orgId }`
-- `organizations/{orgId}` → `{ name, slug, createdAt, updatedAt }`
-- `organizations/{orgId}/users/{userId}`
+- `signupRecords/{userId}` → one readable row per signup: `type` (`ORG_SIGNUP`), `orgId`, `userId`, `orgName`, `orgSlug`, `userDisplayName`, `email`, `emailLower`, `role` (`OWNER` | `ADMIN` | `MEMBER`), `createdAt` (no password; hash only under `users`)
+- `orgSlugs/{slug}` → `{ orgId, slug, orgName, createdAt }`
+- `organizations/{orgId}` → `{ name, slug, ownerUserId, ownerEmail, createdAt, updatedAt }`
+- `organizations/{orgId}/users/{userId}` → `{ name, email, emailLower, passwordHash, role, orgSlug, orgName, lastSeenAt, createdAt }`
 - `organizations/{orgId}/tasks/{taskId}`
 - `organizations/{orgId}/goals/{goalId}`
 - `organizations/{orgId}/files/{fileId}`
@@ -61,13 +63,42 @@ npm run dev:all
 - **Top Tasks** — dashboard tasks; client ranks by goal link, priority, deadline.
 - **Goals** — `POST /api/goals` → Firestore `goals` + context chunk.
 - **Files** — `POST /api/files` (metadata) → Firestore `files` + context chunk.
-- **Integrations** — ClickUp token in Firestore `integrations`; sync upserts `tasks` + chunks.
+- **Integrations** — Multi-app support (ClickUp, Notion, Slack, Jira, GitHub, Asana, Trello, Linear); tokens encrypted in Firestore `integrations`; sync upserts `tasks` + chunks.
 - **Active Users** — `POST /api/presence/ping` → `lastSeenAt`; `GET /api/users/active`.
 - **Settings** — session + org info from auth and loaded data.
 
 ## API (all under `/api`)
 
-`GET /api/health`, `GET /api/health/db`, auth, dashboard, tasks, goals, files, chat, metrics, integrations, presence, `GET /api/lancedb` (returns **Firestore context chunks** for debugging; name kept for compatibility).
+### Authentication
+- `POST /api/auth/signup` — Create new organization and owner user (email-based)
+- `POST /api/auth/login` — Login with email and password (no orgSlug required)
+- `GET /api/me` — Get current user info
+
+### Core Features
+- `GET /api/health`, `GET /api/health/db` — Health checks
+- `GET /api/dashboard` — Dashboard data (tasks, goals, files)
+- `GET /api/metrics` — Organization metrics
+- `GET /api/tasks`, `POST /api/tasks` — Task management
+- `GET /api/goals`, `POST /api/goals` — Goal management
+- `GET /api/files`, `POST /api/files` — File metadata management
+- `POST /api/chat` — AI chat with context retrieval
+- `GET /api/chat/history` — Chat message history
+
+### Integrations (Multi-app Support)
+- `GET /api/integrations` — List all connected integrations
+- `GET /api/integrations/:provider` — Check specific integration status
+- `POST /api/integrations` — Connect new integration (generic endpoint for all providers)
+- `DELETE /api/integrations/:provider` — Disconnect integration
+- `POST /api/integrations/clickup/sync` — Sync ClickUp tasks (legacy endpoint)
+
+**Supported Providers**: CLICKUP, NOTION, SLACK, JIRA, GITHUB, ASANA, TRELLO, LINEAR
+
+### Presence & Activity
+- `POST /api/presence/ping` — Update user last seen timestamp
+- `GET /api/users/active` — List recently active users
+
+### Debugging
+- `GET /api/lancedb` — Returns **Firestore context chunks** for debugging (name kept for compatibility)
 
 ## Security notes
 

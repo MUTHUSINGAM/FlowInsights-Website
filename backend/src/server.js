@@ -14,7 +14,15 @@ import {
   mapClickUpStatus,
   mapClickUpPriority,
   dueDateFromClickUp,
-} from "./clickup.js";
+  validateIntegration,
+  validateNotionToken,
+  validateSlackToken,
+  validateJiraToken,
+  validateGitHubToken,
+  validateAsanaToken,
+  validateTrelloToken,
+  validateLinearToken,
+} from "./integrations.js";
 
 const app = express();
 
@@ -77,17 +85,19 @@ app.get("/", (_, res) => {
   });
 });
 
+const signupRoleSchema = z.enum(["OWNER", "ADMIN", "MEMBER"]);
+
 const signupSchema = z.object({
   orgName: z.string().min(2),
   name: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(6),
+  role: signupRoleSchema.default("OWNER"),
 });
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
-  orgSlug: z.string().min(2),
 });
 
 app.get("/api/health", (_, res) => res.json({ ok: true }));
@@ -108,7 +118,7 @@ app.get("/api/health/db", async (_, res) => {
 app.post("/api/auth/signup", async (req, res) => {
   const parsed = signupSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const { orgName, name, email, password } = parsed.data;
+  const { orgName, name, email, password, role } = parsed.data;
   let slug = orgName
     .trim()
     .toLowerCase()
@@ -123,6 +133,7 @@ app.post("/api/auth/signup", async (req, res) => {
       name,
       email,
       passwordHash,
+      role,
     });
     const token = signToken({
       id: user.id,
@@ -158,13 +169,13 @@ app.post("/api/auth/signup", async (req, res) => {
 app.post("/api/auth/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const { email, password, orgSlug } = parsed.data;
-  const org = await store.findOrgBySlug(orgSlug);
-  if (!org) return res.status(401).json({ error: "Invalid credentials" });
-  const user = await store.findUserByOrgAndEmail(org.id, email);
+  const { email, password } = parsed.data;
+  const user = await store.findUserByEmail(email);
   if (!user) return res.status(401).json({ error: "Invalid credentials" });
   const ok = await bcrypt.compare(password, user.passwordHash);
   if (!ok) return res.status(401).json({ error: "Invalid credentials" });
+  const org = await store.getOrganization(user.orgId);
+  if (!org) return res.status(401).json({ error: "Invalid credentials" });
   const token = signToken({ id: user.id, orgId: org.id, ...user });
   return res.json({
     token,
@@ -178,6 +189,76 @@ app.post("/api/auth/login", async (req, res) => {
       orgSlug: org.slug,
     },
   });
+});
+
+const googleAuthSchema = z.object({
+  idToken: z.string().min(1),
+  email: z.string().email(),
+  displayName: z.string().min(1),
+  photoURL: z.string().optional(),
+});
+
+app.post("/api/auth/google", async (req, res) => {
+  const parsed = googleAuthSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  
+  const { email, displayName, photoURL } = parsed.data;
+  
+  try {
+    let user = await store.findUserByEmail(email);
+    let org;
+    
+    if (!user) {
+      const orgName = displayName.split(" ")[0] + "'s Organization";
+      let slug = orgName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      if (!slug) slug = `org-${Date.now()}`;
+      
+      const result = await store.createOrganizationAndOwner({
+        orgName,
+        slug,
+        name: displayName,
+        email,
+        passwordHash: await bcrypt.hash(Math.random().toString(36), 10),
+        role: "OWNER",
+      });
+      
+      user = result.user;
+      org = result.org;
+      
+      if (photoURL) {
+        await store.updateUserProfile(org.id, user.id, { photoURL });
+      }
+    } else {
+      org = await store.getOrganization(user.orgId);
+      if (!org) return res.status(500).json({ error: "Organization not found" });
+    }
+    
+    const token = signToken({ id: user.id, orgId: org.id, ...user });
+    
+    return res.json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        orgId: org.id,
+        orgName: org.name,
+        orgSlug: org.slug,
+        photoURL,
+      },
+    });
+  } catch (e) {
+    console.error("Google auth error:", e);
+    return res.status(500).json({
+      error: "Google authentication failed",
+      details: process.env.NODE_ENV === "production" ? undefined : String(e?.message || e),
+    });
+  }
 });
 
 app.get("/api/me", requireAuth, requireOrgScope, async (req, res) => {
@@ -415,6 +496,45 @@ app.get("/api/metrics", requireAuth, requireOrgScope, async (req, res) => {
 });
 
 const clickUpTokenSchema = z.object({ apiToken: z.string().min(10) });
+
+const integrationSchema = z.object({
+  provider: z.enum(["CLICKUP", "NOTION", "SLACK", "JIRA", "GITHUB", "ASANA", "TRELLO", "LINEAR"]),
+  credentials: z.record(z.string()),
+});
+
+app.get("/api/integrations", requireAuth, requireOrgScope, async (req, res) => {
+  const integrations = await store.listIntegrations(req.orgId);
+  res.json({ integrations });
+});
+
+app.get("/api/integrations/:provider", requireAuth, requireOrgScope, async (req, res) => {
+  const provider = req.params.provider.toUpperCase();
+  const row = await store.getIntegration(req.orgId, provider);
+  res.json({ connected: Boolean(row), provider });
+});
+
+app.post("/api/integrations", requireAuth, requireOrgScope, async (req, res) => {
+  const parsed = integrationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  
+  const { provider, credentials } = parsed.data;
+  
+  try {
+    await validateIntegration(provider, credentials);
+    const encryptedCreds = encryptSecret(JSON.stringify(credentials));
+    await store.setIntegration(req.orgId, provider, encryptedCreds);
+    return res.json({ ok: true, connected: true, provider });
+  } catch (e) {
+    console.error(`${provider} connect:`, e);
+    return res.status(400).json({ error: e?.message || `${provider} connect failed` });
+  }
+});
+
+app.delete("/api/integrations/:provider", requireAuth, requireOrgScope, async (req, res) => {
+  const provider = req.params.provider.toUpperCase();
+  await store.deleteIntegration(req.orgId, provider);
+  res.json({ ok: true, provider });
+});
 
 app.get("/api/integrations/clickup", requireAuth, requireOrgScope, async (req, res) => {
   const row = await store.getIntegration(req.orgId, "CLICKUP");

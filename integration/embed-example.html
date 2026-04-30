@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlowInsight Integration Example</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hero-section {
+      text-align: center;
+      padding: 60px 20px;
+      max-width: 800px;
+    }
+
+    h1 {
+      color: white;
+      font-size: 48px;
+      margin-bottom: 20px;
+      font-weight: 700;
+    }
+
+    p {
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 20px;
+      margin-bottom: 40px;
+      line-height: 1.6;
+    }
+
+    .cta-button {
+      display: inline-block;
+      padding: 18px 48px;
+      background: linear-gradient(135deg, #f97316, #fb923c);
+      color: white;
+      text-decoration: none;
+      border-radius: 50px;
+      font-size: 18px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(249, 115, 22, 0.4);
+      transition: all 0.3s ease;
+      cursor: pointer;
+      border: none;
+    }
+
+    .cta-button:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 15px 40px rgba(249, 115, 22, 0.5);
+    }
+
+    .cta-button:active {
+      transform: translateY(-1px);
+    }
+
+    /* Modal styles for embedded app */
+    .modal {
+      display: none;
+      position: fixed;
+      z-index: 1000;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.8);
+      animation: fadeIn 0.3s ease;
+    }
+
+    .modal.active {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-content {
+      position: relative;
+      width: 95%;
+      height: 95%;
+      max-width: 1400px;
+      background: white;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      animation: slideUp 0.4s ease;
+    }
+
+    .close-button {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      z-index: 1001;
+      background: rgba(0, 0, 0, 0.5);
+      color: white;
+      border: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.3s ease;
+    }
+
+    .close-button:hover {
+      background: rgba(0, 0, 0, 0.8);
+      transform: rotate(90deg);
+    }
+
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes slideUp {
+      from {
+        transform: translateY(50px);
+        opacity: 0;
+      }
+      to {
+        transform: translateY(0);
+        opacity: 1;
+      }
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 20px;
+      margin-top: 60px;
+    }
+
+    .feature {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 20px;
+      border-radius: 15px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .feature h3 {
+      color: white;
+      font-size: 18px;
+      margin-bottom: 10px;
+    }
+
+    .feature p {
+      font-size: 14px;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <!-- Your existing website content -->
+  <div class="hero-section">
+    <h1>🚀 Welcome to Your Website</h1>
+    <p>Boost your productivity with FlowInsight - AI-powered task prioritization that helps you focus on what matters most.</p>
+    
+    <!-- The "Try Now" button that opens FlowInsight -->
+    <button class="cta-button" onclick="openFlowInsight()">
+      Try FlowInsight Now →
+    </button>
+
+    <div class="features">
+      <div class="feature">
+        <h3>🎯 Smart Priorities</h3>
+        <p>AI-driven task ranking</p>
+      </div>
+      <div class="feature">
+        <h3>🔗 8+ Integrations</h3>
+        <p>Connect your tools</p>
+      </div>
+      <div class="feature">
+        <h3>🔐 Secure</h3>
+        <p>Google OAuth & encryption</p>
+      </div>
+      <div class="feature">
+        <h3>⚡ Real-time</h3>
+        <p>Instant sync across devices</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for FlowInsight App -->
+  <div id="flowinsightModal" class="modal">
+    <div class="modal-content">
+      <button class="close-button" onclick="closeFlowInsight()">×</button>
+      <!-- 
+        IMPORTANT: Replace this URL with your actual FlowInsight deployment URL
+        Options:
+        1. Vercel deployment: https://your-app.vercel.app
+        2. Local development: http://localhost:3000
+        3. Custom domain: https://app.yourdomain.com
+      -->
+      <iframe 
+        id="flowinsightFrame"
+        src="about:blank"
+        allow="camera; microphone; clipboard-write; clipboard-read"
+        title="FlowInsight App"
+      ></iframe>
+    </div>
+  </div>
+
+  <script>
+    // Configuration - UPDATE THESE VALUES
+    const FLOWINSIGHT_CONFIG = {
+      // Your FlowInsight deployment URL
+      appUrl: 'http://localhost:3000', // Change to your Vercel URL in production
+      
+      // Open mode: 'modal' (embedded) or 'newTab' (new window)
+      openMode: 'modal', // Change to 'newTab' to open in new tab
+      
+      // Modal close behavior
+      allowEscapeToClose: true,
+      allowBackdropClickToClose: true,
+    };
+
+    const modal = document.getElementById('flowinsightModal');
+    const iframe = document.getElementById('flowinsightFrame');
+
+    function openFlowInsight() {
+      if (FLOWINSIGHT_CONFIG.openMode === 'newTab') {
+        // Open in new tab
+        window.open(FLOWINSIGHT_CONFIG.appUrl, '_blank');
+      } else {
+        // Open in modal
+        iframe.src = FLOWINSIGHT_CONFIG.appUrl;
+        modal.classList.add('active');
+        document.body.style.overflow = 'hidden'; // Prevent background scrolling
+      }
+    }
+
+    function closeFlowInsight() {
+      modal.classList.remove('active');
+      document.body.style.overflow = ''; // Restore scrolling
+      
+      // Optional: Clear iframe to stop any ongoing processes
+      setTimeout(() => {
+        if (!modal.classList.contains('active')) {
+          iframe.src = 'about:blank';
+        }
+      }, 300);
+    }
+
+    // Close modal with Escape key
+    if (FLOWINSIGHT_CONFIG.allowEscapeToClose) {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal.classList.contains('active')) {
+          closeFlowInsight();
+        }
+      });
+    }
+
+    // Close modal when clicking backdrop
+    if (FLOWINSIGHT_CONFIG.allowBackdropClickToClose) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+          closeFlowInsight();
+        }
+      });
+    }
+
+    // Listen for messages from FlowInsight (optional - for advanced integration)
+    window.addEventListener('message', (event) => {
+      // Verify origin for security
+      // if (event.origin !== FLOWINSIGHT_CONFIG.appUrl) return;
+
+      // Handle messages from FlowInsight
+      if (event.data.type === 'FLOWINSIGHT_READY') {
+        console.log('FlowInsight app loaded successfully');
+      }
+
+      if (event.data.type === 'FLOWINSIGHT_USER_AUTHENTICATED') {
+        console.log('User authenticated in FlowInsight:', event.data.user);
+      }
+
+      if (event.data.type === 'FLOWINSIGHT_CLOSE_REQUEST') {
+        closeFlowInsight();
+      }
+    });
+  </script>
+</body>
+</html>

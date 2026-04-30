@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { signInWithGoogle, signOutUser } from "./firebase";
 /** Same-origin `/api` on Vercel; dev uses Vite proxy → backend :8080 */
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
@@ -67,12 +68,49 @@ const formatTaskDate = (d) => {
 function AuthScreen({ onAuth }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("password");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [org, setOrg] = useState("");
-  const [orgSlug, setOrgSlug] = useState("acme-corp");
+  const [signupRole, setSignupRole] = useState("OWNER");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const handleGoogleSignIn = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const { user: googleUser, idToken } = await signInWithGoogle();
+      
+      const response = await fetch(`${API_BASE}/auth/google`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idToken,
+          email: googleUser.email,
+          displayName: googleUser.displayName,
+          photoURL: googleUser.photoURL,
+        }),
+      });
+      
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof data.error === "string" ? data.error : "Google sign-in failed");
+      }
+      
+      onAuth({
+        ...data.user,
+        token: data.token,
+        org: data.user.orgName,
+        org_id: data.user.orgId,
+        user_id: data.user.id,
+        avatar: data.user.photoURL || data.user.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(),
+        photoURL: data.user.photoURL,
+      });
+    } catch (e) {
+      setError(e.message || "Google sign-in failed");
+    }
+    setLoading(false);
+  };
 
   const handleSubmit = async () => {
     setError("");
@@ -82,7 +120,7 @@ function AuthScreen({ onAuth }) {
         const response = await fetch(`${API_BASE}/auth/login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password, orgSlug }),
+          body: JSON.stringify({ email, password }),
         });
         const data = await response.json();
         if (!response.ok) {
@@ -95,7 +133,7 @@ function AuthScreen({ onAuth }) {
         const response = await fetch(`${API_BASE}/auth/signup`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orgName: org, name, email, password }),
+          body: JSON.stringify({ orgName: org, name, email, password, role: signupRole }),
         });
         const data = await response.json();
         if (!response.ok) {
@@ -138,21 +176,40 @@ function AuthScreen({ onAuth }) {
               <>
                 <input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" style={inputStyle} />
                 <input value={org} onChange={e => setOrg(e.target.value)} placeholder="Organization name" style={inputStyle} />
+                <label style={{ display: "block", fontSize: 12, color: "#9a3412", marginBottom: 6, fontWeight: 500 }}>Your role in this organization</label>
+                <select value={signupRole} onChange={e => setSignupRole(e.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
+                  <option value="OWNER">Owner — full access</option>
+                  <option value="ADMIN">Admin — manage goals &amp; most settings</option>
+                  <option value="MEMBER">Member — standard access</option>
+                </select>
               </>
             )}
             <input value={email} onChange={e => setEmail(e.target.value)} placeholder="Email address" type="email" style={inputStyle} />
             <input value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" type="password" style={inputStyle} />
-            {mode === "login" && (
-              <input value={orgSlug} onChange={e => setOrgSlug(e.target.value)} placeholder="Organization slug (e.g. acme-corp)" style={inputStyle} />
-            )}
 
             {error && <div style={{ color: "#f87171", fontSize: 13, marginBottom: "1rem", padding: "8px 12px", background: "#1f1010", borderRadius: 8 }}>{error}</div>}
 
-            <button onClick={handleSubmit} disabled={loading} style={{ width: "100%", padding: "12px", borderRadius: 10, border: "none", background: loading ? "#c2410c" : "linear-gradient(135deg, #f97316, #fb923c)", color: "#fff", fontWeight: 600, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>
-              {loading ? "Authenticating..." : mode === "login" ? "Sign in to FlowInsight" : "Create Organization"}
+            <button onClick={handleGoogleSignIn} disabled={loading} style={{ width: "100%", padding: "12px", borderRadius: 10, border: "1px solid #fed7aa", background: "#ffffff", color: "#7c2d12", fontWeight: 600, fontSize: 15, cursor: "pointer", fontFamily: "inherit", marginBottom: "12px", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z" fill="#4285F4"/>
+                <path d="M9.003 18c2.43 0 4.467-.806 5.956-2.184l-2.909-2.258c-.806.54-1.837.86-3.047.86-2.344 0-4.328-1.584-5.036-3.711H.96v2.332C2.44 15.983 5.485 18 9.003 18z" fill="#34A853"/>
+                <path d="M3.964 10.712c-.18-.54-.282-1.117-.282-1.71 0-.593.102-1.17.282-1.71V4.96H.957C.347 6.175 0 7.55 0 9.002c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/>
+                <path d="M9.003 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.464.891 11.426 0 9.003 0 5.485 0 2.44 2.017.96 4.958L3.967 7.29c.708-2.127 2.692-3.71 5.036-3.71z" fill="#EA4335"/>
+              </svg>
+              {loading ? "Signing in..." : mode === "login" ? "Sign in with Google" : "Sign up with Google"}
             </button>
 
-            {mode === "login" && <div style={{ marginTop: "1.25rem", padding: "12px", background: "#fff7ed", borderRadius: 10, color: "#9a3412", fontSize: 12 }}>Sign in with your organization slug and credentials.</div>}
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "12px 0" }}>
+              <div style={{ flex: 1, height: "1px", background: "#fed7aa" }} />
+              <span style={{ color: "#9a3412", fontSize: 12, fontWeight: 500 }}>OR</span>
+              <div style={{ flex: 1, height: "1px", background: "#fed7aa" }} />
+            </div>
+
+            <button onClick={handleSubmit} disabled={loading} style={{ width: "100%", padding: "12px", borderRadius: 10, border: "none", background: loading ? "#c2410c" : "linear-gradient(135deg, #f97316, #fb923c)", color: "#fff", fontWeight: 600, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>
+              {loading ? "Authenticating..." : mode === "login" ? "Sign in with Email" : "Create Organization"}
+            </button>
+
+            {mode === "login" && <div style={{ marginTop: "1.25rem", padding: "12px", background: "#fff7ed", borderRadius: 10, color: "#9a3412", fontSize: 12 }}>Sign in with Google or your email and password.</div>}
           </div>
         </div>
       </div>
@@ -258,12 +315,12 @@ function Sidebar({ active, setActive, user, onLogout }) {
           </div>
           <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 16, color: "#7c2d12", letterSpacing: "-0.3px" }}>FlowInsight</span>
         </div>
-        <div style={{ marginTop: 12, padding: "8px 10px", background: "linear-gradient(145deg, #1c1917, #292524)", borderRadius: 10, border: "1px solid #fed7aa" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div style={{ width: 30, height: 30, borderRadius: 8, background: "linear-gradient(135deg, #f97316, #ea580c)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>{user.avatar}</div>
+        <div style={{ marginTop: 12, padding: "10px 12px", background: "linear-gradient(145deg, #1c1917, #292524)", borderRadius: 10, border: "1px solid #fed7aa" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg, #f97316, #ea580c)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff", flexShrink: 0 }}>{user.avatar}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{user.name}</div>
-              <div style={{ fontSize: 11, color: roleColors[user.role] || "#64748b", fontWeight: 500 }}>{user.role} · {user.org}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={user.name}>{user.name}</div>
+              <div style={{ fontSize: 11, color: roleColors[user.role] || "#64748b", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={`${user.role} · ${user.org}`}>{user.role} · {user.org}</div>
             </div>
           </div>
         </div>
@@ -638,24 +695,220 @@ function Files({ filesSource = [], token = "", onUploaded }) {
 
 // ─── INTEGRATIONS ─────────────────────────────────────────────────────────────
 
-function Integrations({ token, onSynced }) {
-  const [apiKey, setApiKey] = useState("");
+const INTEGRATION_CONFIGS = {
+  CLICKUP: {
+    name: "ClickUp",
+    icon: "📋",
+    color: "#7B68EE",
+    fields: [{ key: "apiToken", label: "API Token", type: "password", placeholder: "pk_..." }],
+    syncable: true,
+    description: "Connect ClickUp to sync tasks and priorities",
+  },
+  NOTION: {
+    name: "Notion",
+    icon: "📓",
+    color: "#000000",
+    fields: [{ key: "apiToken", label: "Integration Token", type: "password", placeholder: "secret_..." }],
+    syncable: true,
+    description: "Import databases and pages from Notion",
+  },
+  SLACK: {
+    name: "Slack",
+    icon: "💬",
+    color: "#4A154B",
+    fields: [{ key: "apiToken", label: "Bot Token", type: "password", placeholder: "xoxb-..." }],
+    syncable: false,
+    description: "Connect Slack for team communication context",
+  },
+  JIRA: {
+    name: "Jira",
+    icon: "🔷",
+    color: "#0052CC",
+    fields: [
+      { key: "domain", label: "Domain", type: "text", placeholder: "yourcompany" },
+      { key: "email", label: "Email", type: "email", placeholder: "you@company.com" },
+      { key: "apiToken", label: "API Token", type: "password", placeholder: "Your Jira API token" }
+    ],
+    syncable: true,
+    description: "Sync issues and projects from Jira",
+  },
+  GITHUB: {
+    name: "GitHub",
+    icon: "🐙",
+    color: "#181717",
+    fields: [{ key: "apiToken", label: "Personal Access Token", type: "password", placeholder: "ghp_..." }],
+    syncable: true,
+    description: "Import issues and pull requests",
+  },
+  ASANA: {
+    name: "Asana",
+    icon: "✓",
+    color: "#F06A6A",
+    fields: [{ key: "apiToken", label: "Personal Access Token", type: "password", placeholder: "Your Asana token" }],
+    syncable: true,
+    description: "Connect Asana workspaces and tasks",
+  },
+  TRELLO: {
+    name: "Trello",
+    icon: "📋",
+    color: "#0079BF",
+    fields: [
+      { key: "apiKey", label: "API Key", type: "text", placeholder: "Your API key" },
+      { key: "apiToken", label: "Token", type: "password", placeholder: "Your Trello token" }
+    ],
+    syncable: true,
+    description: "Sync boards and cards from Trello",
+  },
+  LINEAR: {
+    name: "Linear",
+    icon: "⚡",
+    color: "#5E6AD2",
+    fields: [{ key: "apiToken", label: "API Key", type: "password", placeholder: "lin_api_..." }],
+    syncable: true,
+    description: "Import issues from Linear",
+  },
+};
+
+function IntegrationCard({ config, provider, token, onConnect, onDisconnect, onSync }) {
+  const [formData, setFormData] = useState({});
   const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const checkStatus = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/integrations/${provider}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (res.ok) setConnected(Boolean(data.connected));
+      } catch (e) {
+        console.error(`Failed to check ${provider} status:`, e);
+      }
+    };
+    checkStatus();
+  }, [provider, token]);
+
+  const handleConnect = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/integrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ provider, credentials: formData }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Connection failed");
+      setConnected(true);
+      setExpanded(false);
+      await onConnect?.();
+    } catch (e) {
+      setError(e.message || "Connection failed");
+    }
+    setLoading(false);
+  };
+
+  const handleDisconnect = async () => {
+    setLoading(true);
+    try {
+      await fetch(`${API_BASE}/integrations/${provider}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setConnected(false);
+      setFormData({});
+    } catch (e) {
+      setError(e.message || "Disconnect failed");
+    }
+    setLoading(false);
+    await onDisconnect?.();
+  };
+
+  return (
+    <div style={{ background: "#ffffff", borderRadius: 16, border: "1px solid #fed7aa", padding: "1.5rem" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: expanded ? "1rem" : 0 }}>
+        <div style={{ width: 44, height: 44, borderRadius: 12, background: "#ffedd5", border: "1px solid #fed7aa", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>
+          {config.icon}
+        </div>
+        <div style={{ flex: 1 }}>
+          <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, color: "#7c2d12", fontSize: 16, margin: 0 }}>
+            {config.name}
+          </h3>
+          <span style={{ fontSize: 12, color: connected ? "#16a34a" : "#9a3412" }}>
+            {connected ? "✓ Connected" : "Not connected"}
+          </span>
+        </div>
+        {!connected && (
+          <button
+            onClick={() => setExpanded(!expanded)}
+            style={{ padding: "8px 16px", background: expanded ? "#f97316" : "linear-gradient(135deg, #f97316, #fb923c)", border: "none", borderRadius: 8, color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}
+          >
+            {expanded ? "Cancel" : "Connect"}
+          </button>
+        )}
+        {connected && (
+          <button
+            onClick={handleDisconnect}
+            disabled={loading}
+            style={{ padding: "8px 16px", background: "transparent", border: "1px solid #fecaca", borderRadius: 8, color: "#b91c1c", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}
+          >
+            Disconnect
+          </button>
+        )}
+      </div>
+
+      {expanded && (
+        <>
+          <p style={{ fontSize: 13, color: "#9a3412", marginBottom: 12 }}>{config.description}</p>
+          {error && (
+            <div style={{ color: "#b91c1c", fontSize: 13, marginBottom: 12, padding: "8px 12px", background: "#fef2f2", borderRadius: 8 }}>
+              {error}
+            </div>
+          )}
+          {config.fields.map(field => (
+            <input
+              key={field.key}
+              type={field.type}
+              value={formData[field.key] || ""}
+              onChange={e => setFormData({ ...formData, [field.key]: e.target.value })}
+              placeholder={field.placeholder}
+              style={{ ...inputStyle, marginBottom: 10 }}
+            />
+          ))}
+          <button
+            onClick={handleConnect}
+            disabled={loading || !Object.values(formData).every(v => v?.trim())}
+            style={{ padding: "10px 20px", background: "linear-gradient(135deg, #f97316, #fb923c)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", width: "100%" }}
+          >
+            {loading ? "Connecting..." : "Connect"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Integrations({ token, onSynced }) {
+  const [clickupApiKey, setClickupApiKey] = useState("");
+  const [clickupConnected, setClickupConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const [lastSync, setLastSync] = useState(null);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
-  const refreshStatus = useCallback(async () => {
+  const refreshClickUpStatus = useCallback(async () => {
     const res = await fetch(`${API_BASE}/integrations/clickup`, { headers: { Authorization: `Bearer ${token}` } });
     const data = await res.json();
-    if (res.ok) setConnected(Boolean(data.connected));
+    if (res.ok) setClickupConnected(Boolean(data.connected));
   }, [token]);
 
-  useEffect(() => { refreshStatus(); }, [refreshStatus]);
+  useEffect(() => { refreshClickUpStatus(); }, [refreshClickUpStatus]);
 
-  const syncNow = async () => {
+  const syncClickUp = async () => {
     setError("");
     setSyncing(true);
     try {
@@ -670,26 +923,26 @@ function Integrations({ token, onSynced }) {
     setSyncing(false);
   };
 
-  const connect = async () => {
-    if (!apiKey.trim()) return;
+  const connectClickUp = async () => {
+    if (!clickupApiKey.trim()) return;
     setError("");
     setSyncing(true);
     try {
-      const res = await fetch(`${API_BASE}/integrations/clickup`, { method: "POST", headers, body: JSON.stringify({ apiToken: apiKey.trim() }) });
+      const res = await fetch(`${API_BASE}/integrations/clickup`, { method: "POST", headers, body: JSON.stringify({ apiToken: clickupApiKey.trim() }) });
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Connect failed");
-      setConnected(true);
-      await syncNow();
+      setClickupConnected(true);
+      await syncClickUp();
     } catch (e) {
       setError(e.message || "Connect failed");
     }
     setSyncing(false);
   };
 
-  const disconnect = async () => {
+  const disconnectClickUp = async () => {
     await fetch(`${API_BASE}/integrations/clickup`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
-    setConnected(false);
-    setApiKey("");
+    setClickupConnected(false);
+    setClickupApiKey("");
     setLastSync(null);
   };
 
@@ -697,7 +950,7 @@ function Integrations({ token, onSynced }) {
     <div style={{ padding: "2rem", overflowY: "auto" }}>
       <div style={{ marginBottom: "2rem" }}>
         <h1 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 24, fontWeight: 700, color: "#7c2d12", margin: "0 0 6px" }}>Integrations</h1>
-        <p style={{ color: "#9a3412", fontSize: 14, margin: 0 }}>Connect ClickUp — tasks are saved in PostgreSQL and indexed in LanceDB for search.</p>
+        <p style={{ color: "#9a3412", fontSize: 14, margin: 0 }}>Connect your productivity tools to sync tasks and context into FlowInsight.</p>
       </div>
 
       <div style={{ background: "#ffffff", borderRadius: 16, border: "1px solid #fed7aa", padding: "1.5rem", marginBottom: 20 }}>
@@ -705,34 +958,38 @@ function Integrations({ token, onSynced }) {
           <div style={{ width: 44, height: 44, borderRadius: 12, background: "#ffedd5", border: "1px solid #fed7aa", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>📋</div>
           <div>
             <h3 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, color: "#7c2d12", fontSize: 16, margin: 0 }}>ClickUp</h3>
-            <span style={{ fontSize: 12, color: connected ? "#16a34a" : "#9a3412" }}>{connected ? "Connected" : "Not connected"}</span>
+            <span style={{ fontSize: 12, color: clickupConnected ? "#16a34a" : "#9a3412" }}>{clickupConnected ? "✓ Connected" : "Not connected"}</span>
           </div>
         </div>
         {error && <div style={{ color: "#b91c1c", fontSize: 13, marginBottom: 12, padding: "8px 12px", background: "#fef2f2", borderRadius: 8 }}>{error}</div>}
         <p style={{ fontSize: 13, color: "#9a3412", marginBottom: 12 }}>Paste your ClickUp personal API token (from ClickUp Settings → Apps).</p>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <input value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="pk_..." type="password" autoComplete="off" style={{ ...inputStyle, flex: 1, minWidth: 200, margin: 0 }} />
-          <button onClick={connect} disabled={syncing || !apiKey.trim()} style={{ padding: "10px 20px", background: "linear-gradient(135deg, #f97316, #fb923c)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{syncing ? "Working..." : "Connect & sync"}</button>
-          {connected && (
+          <input value={clickupApiKey} onChange={e => setClickupApiKey(e.target.value)} placeholder="pk_..." type="password" autoComplete="off" style={{ ...inputStyle, flex: 1, minWidth: 200, margin: 0 }} />
+          <button onClick={connectClickUp} disabled={syncing || !clickupApiKey.trim()} style={{ padding: "10px 20px", background: "linear-gradient(135deg, #f97316, #fb923c)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{syncing ? "Working..." : "Connect & sync"}</button>
+          {clickupConnected && (
             <>
-              <button onClick={syncNow} disabled={syncing} style={{ padding: "10px 20px", background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, color: "#c2410c", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Sync again</button>
-              <button onClick={disconnect} style={{ padding: "10px 20px", background: "transparent", border: "1px solid #fecaca", borderRadius: 10, color: "#b91c1c", cursor: "pointer", fontFamily: "inherit" }}>Disconnect</button>
+              <button onClick={syncClickUp} disabled={syncing} style={{ padding: "10px 20px", background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, color: "#c2410c", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Sync again</button>
+              <button onClick={disconnectClickUp} style={{ padding: "10px 20px", background: "transparent", border: "1px solid #fecaca", borderRadius: 10, color: "#b91c1c", cursor: "pointer", fontFamily: "inherit" }}>Disconnect</button>
             </>
           )}
         </div>
         {lastSync && <p style={{ fontSize: 12, color: "#9a3412", marginTop: 12 }}>Last sync: {lastSync.synced} tasks stored and vector-indexed (up to 100).</p>}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        {[{ name: "Notion", icon: "📓", status: "Coming soon" }, { name: "Slack", icon: "💬", status: "Coming soon" }, { name: "Jira", icon: "🔷", status: "Coming soon" }, { name: "GitHub", icon: "🐙", status: "Coming soon" }].map(i => (
-          <div key={i.name} style={{ background: "#111827", borderRadius: 14, border: "1px solid #1e293b", padding: "1.25rem", display: "flex", alignItems: "center", gap: 12, opacity: 0.6 }}>
-            <span style={{ fontSize: 28 }}>{i.icon}</span>
-            <div>
-              <div style={{ fontWeight: 600, color: "#e2e8f0", fontSize: 14 }}>{i.name}</div>
-              <div style={{ fontSize: 12, color: "#475569" }}>{i.status}</div>
-            </div>
-          </div>
-        ))}
+      <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 18, fontWeight: 600, color: "#7c2d12", marginBottom: "1rem" }}>More Integrations</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        {Object.entries(INTEGRATION_CONFIGS)
+          .filter(([key]) => key !== "CLICKUP")
+          .map(([provider, config]) => (
+            <IntegrationCard
+              key={provider}
+              config={config}
+              provider={provider}
+              token={token}
+              onConnect={onSynced}
+              onDisconnect={onSynced}
+            />
+          ))}
       </div>
     </div>
   );

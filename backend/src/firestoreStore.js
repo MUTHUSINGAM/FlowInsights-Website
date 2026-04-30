@@ -30,6 +30,8 @@ function mapUserDoc(id, data, orgId) {
     orgId,
     name: data.name,
     email: data.email,
+    orgSlug: data.orgSlug ?? null,
+    orgName: data.orgName ?? null,
     passwordHash: data.passwordHash,
     role: data.role,
     lastSeenAt: data.lastSeenAt ? toIso(data.lastSeenAt) : null,
@@ -74,35 +76,55 @@ export async function findOrgBySlug(slug) {
   return { id: orgId, ...o.data(), createdAt: toIso(o.data()?.createdAt) };
 }
 
-export async function createOrganizationAndOwner({ orgName, slug, name, email, passwordHash }) {
+export async function createOrganizationAndOwner({ orgName, slug, name, email, passwordHash, role }) {
   const orgId = randomUUID();
   const userId = randomUUID();
   const orgRef = db().collection("organizations").doc(orgId);
   const slugRef = db().collection("orgSlugs").doc(slug);
+  const signupRef = db().collection("signupRecords").doc(userId);
+  const emailLower = email.trim().toLowerCase();
+  const now = FieldValue.serverTimestamp();
 
   await db().runTransaction(async (t) => {
     const s = await t.get(slugRef);
     if (s.exists) throw Object.assign(new Error("slug_exists"), { code: "SLUG_EXISTS" });
-    t.set(slugRef, { orgId });
+    t.set(slugRef, { orgId, slug, orgName, createdAt: now });
     t.set(orgRef, {
       name: orgName,
       slug,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+      ownerUserId: userId,
+      ownerEmail: emailLower,
+      createdAt: now,
+      updatedAt: now,
     });
     t.set(orgRef.collection("users").doc(userId), {
       name,
       email,
+      emailLower,
       passwordHash,
-      role: "OWNER",
+      role,
+      orgSlug: slug,
+      orgName,
       lastSeenAt: null,
-      createdAt: FieldValue.serverTimestamp(),
+      createdAt: now,
+    });
+    t.set(signupRef, {
+      type: "ORG_SIGNUP",
+      orgId,
+      userId,
+      orgName,
+      orgSlug: slug,
+      userDisplayName: name,
+      email,
+      emailLower,
+      role,
+      createdAt: now,
     });
   });
 
   return {
     org: { id: orgId, name: orgName, slug },
-    user: { id: userId, orgId, name, email, role: "OWNER", passwordHash },
+    user: { id: userId, orgId, name, email, role, passwordHash },
   };
 }
 
@@ -119,6 +141,31 @@ export async function findUserByOrgAndEmail(orgId, email) {
   return mapUserDoc(d.id, d.data(), orgId);
 }
 
+export async function findUserByEmail(email) {
+  const emailLower = email.trim().toLowerCase();
+  const signupSnap = await db()
+    .collection("signupRecords")
+    .where("emailLower", "==", emailLower)
+    .limit(1)
+    .get();
+  
+  if (signupSnap.empty) return null;
+  
+  const signupData = signupSnap.docs[0].data();
+  const orgId = signupData.orgId;
+  const userId = signupSnap.docs[0].id;
+  
+  const userDoc = await db()
+    .collection("organizations")
+    .doc(orgId)
+    .collection("users")
+    .doc(userId)
+    .get();
+  
+  if (!userDoc.exists) return null;
+  return mapUserDoc(userId, userDoc.data(), orgId);
+}
+
 export async function getUser(orgId, userId) {
   const d = await db().collection("organizations").doc(orgId).collection("users").doc(userId).get();
   if (!d.exists) return null;
@@ -129,16 +176,30 @@ export async function getOrganization(orgId) {
   const d = await db().collection("organizations").doc(orgId).get();
   if (!d.exists) return null;
   const data = d.data();
-  return { id: orgId, name: data.name, slug: data.slug, createdAt: toIso(data.createdAt) };
+  return {
+    id: orgId,
+    name: data.name,
+    slug: data.slug,
+    ownerUserId: data.ownerUserId ?? null,
+    ownerEmail: data.ownerEmail ?? null,
+    createdAt: toIso(data.createdAt),
+  };
 }
 
 export async function updateUserLastSeen(orgId, userId) {
-  await db()
-    .collection("organizations")
-    .doc(orgId)
-    .collection("users")
-    .doc(userId)
-    .set({ lastSeenAt: FieldValue.serverTimestamp() }, { merge: true });
+  const orgRef = db().collection("organizations").doc(orgId);
+  const userRef = orgRef.collection("users").doc(userId);
+  const [orgSnap, userSnap] = await Promise.all([orgRef.get(), userRef.get()]);
+  if (!orgSnap.exists || !userSnap.exists) return;
+  await userRef.update({ lastSeenAt: FieldValue.serverTimestamp() });
+}
+
+export async function updateUserProfile(orgId, userId, updates) {
+  const userRef = db().collection("organizations").doc(orgId).collection("users").doc(userId);
+  await userRef.update({
+    ...updates,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 }
 
 export async function listActiveUsers(orgId, sinceDate) {
@@ -372,6 +433,20 @@ export async function getIntegration(orgId, provider) {
     .get();
   if (!d.exists) return null;
   return { orgId, provider: d.id, apiTokenEncrypted: d.data().apiTokenEncrypted };
+}
+
+export async function listIntegrations(orgId) {
+  const snap = await db()
+    .collection("organizations")
+    .doc(orgId)
+    .collection("integrations")
+    .get();
+  
+  return snap.docs.map(doc => ({
+    provider: doc.id,
+    connected: true,
+    updatedAt: toIso(doc.data().updatedAt),
+  }));
 }
 
 export async function setIntegration(orgId, provider, apiTokenEncrypted) {
